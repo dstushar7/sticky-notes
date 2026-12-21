@@ -334,17 +334,35 @@ class NoteTextEdit(QTextEdit):
         if painter is not None:
             painter.end()
 
+    def _text_start_x(self, block) -> int:
+        """Viewport x where the item's text starts: its right edge in right-to-left blocks."""
+        if block.textDirection() == Qt.LayoutDirection.RightToLeft:
+            # Not cursorRect: in a line that starts with a number, it's the number's left edge.
+            layout = block.layout()
+            line = layout.lineAt(0)
+            # The text's own width can round up past the line's edge.
+            right = min(line.naturalTextRect().right(), line.rect().right())
+            return round(layout.position().x() + right) - self.horizontalScrollBar().value()
+        return self.cursorRect(QTextCursor(block)).left()
+
     def _paint_box(self, p: QPainter, block, band: float, block_top: float):
         line = block.layout().lineAt(0)
-        text_x = self.cursorRect(QTextCursor(block)).left()
+        text_x = self._text_start_x(block)
         top = block_top + line.y()
         height = line.height()
+        size = max(12.0, min(band - 3.0, QFontMetricsF(self.font()).height() * 0.62))
+        if block.textDirection() == Qt.LayoutDirection.RightToLeft:
+            # Right-to-left text starts at its right edge, so the marker is to the right of it.
+            patch_x = text_x + 1
+            box_x = text_x + (band - size) / 2 + 2
+        else:
+            patch_x = text_x - band - 2
+            box_x = text_x - band + (band - size) / 2 - 2
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-        p.fillRect(QRectF(text_x - band - 2, top, band + 1, height), self._surface)
+        p.fillRect(QRectF(patch_x, top, band + 1, height), self._surface)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
-        size = max(12.0, min(band - 3.0, QFontMetricsF(self.font()).height() * 0.62))
-        box = QRectF(text_x - band + (band - size) / 2 - 2, top + (height - size) / 2, size, size)
+        box = QRectF(box_x, top + (height - size) / 2, size, size)
         checked = block.blockFormat().marker() == _MARKER_CHECKED
         ink = QColor(self._ink)
         if checked:
@@ -620,11 +638,13 @@ class NoteTextEdit(QTextEdit):
         block = self.cursorForPosition(pos).block()
         if not _is_checklist_block(block):
             return None
-        text_x = self.cursorRect(QTextCursor(block)).left()
+        text_x = self._text_start_x(block)
         band = self.document().indentWidth() or config.LIST_INDENT_PX
-        if text_x - band <= pos.x() < text_x:
-            return block
-        return None
+        if block.textDirection() == Qt.LayoutDirection.RightToLeft:
+            hit = text_x < pos.x() <= text_x + band
+        else:
+            hit = text_x - band <= pos.x() < text_x
+        return block if hit else None
 
     def mousePressEvent(self, event):
         """Tick/untick a checklist item by clicking its checkbox."""
