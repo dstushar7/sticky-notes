@@ -339,12 +339,19 @@ class NoteTextEdit(QTextEdit):
         text_x = self.cursorRect(QTextCursor(block)).left()
         top = block_top + line.y()
         height = line.height()
+        size = max(12.0, min(band - 3.0, QFontMetricsF(self.font()).height() * 0.62))
+        if block.textDirection() == Qt.LayoutDirection.RightToLeft:
+            # Right-to-left text starts at its right edge, so the marker is to the right of it.
+            patch_x = text_x + 1
+            box_x = text_x + (band - size) / 2 + 2
+        else:
+            patch_x = text_x - band - 2
+            box_x = text_x - band + (band - size) / 2 - 2
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-        p.fillRect(QRectF(text_x - band - 2, top, band + 1, height), self._surface)
+        p.fillRect(QRectF(patch_x, top, band + 1, height), self._surface)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
-        size = max(12.0, min(band - 3.0, QFontMetricsF(self.font()).height() * 0.62))
-        box = QRectF(text_x - band + (band - size) / 2 - 2, top + (height - size) / 2, size, size)
+        box = QRectF(box_x, top + (height - size) / 2, size, size)
         checked = block.blockFormat().marker() == _MARKER_CHECKED
         ink = QColor(self._ink)
         if checked:
@@ -622,9 +629,11 @@ class NoteTextEdit(QTextEdit):
             return None
         text_x = self.cursorRect(QTextCursor(block)).left()
         band = self.document().indentWidth() or config.LIST_INDENT_PX
-        if text_x - band <= pos.x() < text_x:
-            return block
-        return None
+        if block.textDirection() == Qt.LayoutDirection.RightToLeft:
+            hit = text_x < pos.x() <= text_x + band
+        else:
+            hit = text_x - band <= pos.x() < text_x
+        return block if hit else None
 
     def mousePressEvent(self, event):
         """Tick/untick a checklist item by clicking its checkbox."""
